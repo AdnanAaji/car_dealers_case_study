@@ -1,0 +1,114 @@
+{
+  "name": "Dashboard Workflow",
+  "nodes": [
+    {
+      "parameters": {
+        "path": "dashboard-data",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [
+        -2384,
+        -240
+      ],
+      "id": "7c6d7680-9a26-427a-ac4a-63f41e650d2b",
+      "name": "Webhook Trigger",
+      "webhookId": "dashboard-data-webhook"
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "value": "MP8BpSOjtw75U1sc",
+          "mode": "list",
+          "cachedResultName": "Scored Data1"
+        }
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        -1984,
+        -240
+      ],
+      "id": "6dcb86b9-301b-4ad5-9418-451163dfbc02",
+      "name": "Read from Data Table"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Transform Data Table format to frontend-expected format\nconst items = $input.all();\n\nconst transformed = items.map(item => {\n  const data = item.json;\n  \n  // Create base object with all original fields\n  const result = {\n    Name: data.Name || '',\n    'Last Name': data.Last_Name || '',\n    Make: data.Make || '',\n    Modell: data.Model || '',\n    Year: data.Year || '',\n    'Price estimation': data.Price_Estimation || '',\n    Status: data.Status || '',\n    Transcript: data.Transcript || '',\n    'Call successful': data.Call_Successful || 'false',\n    ID: data.Call_ID || '',\n    score: data.Score || 0,\n    urgency:data.Urgency,\n    car_condition:data.Car_Condition,\n    text: data.LLM_Insights || JSON.stringify({\n      asking_price: null,\n      negotiation_willingness: 'unclear',\n      handover_timing: 'unclear',\n      car_condition: 'unclear',\n      owners_count: null,\n      seller_sentiment: 'unclear'\n    })\n  };\n  \n  return { json: result };\n});\n\nreturn transformed;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1744,
+        -240
+      ],
+      "id": "11d6e402-867f-4a6a-be52-2810d76fbc5b",
+      "name": "Transform Data for Frontend"
+    },
+    {
+      "parameters": {
+        "respondWith": "allIncomingItems",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        -1424,
+        -240
+      ],
+      "id": "e6333c71-ea00-4258-922f-b1e82b9b01d7",
+      "name": "Respond to Webhook"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Read from Data Table": {
+      "main": [
+        [
+          {
+            "node": "Transform Data for Frontend",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Transform Data for Frontend": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook Trigger": {
+      "main": [
+        [
+          {
+            "node": "Read from Data Table",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": false
+  },
+  "versionId": "088b6515-14bf-4879-99a9-e421afbe79c4",
+  "meta": {
+    "instanceId": "fbaea3f583614a84a5dd8866d972c0be78d91642b42ed404866b6d8cd3de5e85"
+  },
+  "id": "ATrYiRC5CI6BnJBq",
+  "tags": []
+}

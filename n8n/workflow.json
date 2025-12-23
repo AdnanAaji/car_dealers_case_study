@@ -1,0 +1,610 @@
+{
+  "name": "Process Excel File",
+  "nodes": [
+    {
+      "parameters": {
+        "operation": "xlsx",
+        "binaryPropertyName": "=File",
+        "options": {
+          "headerRow": false,
+          "range": "A2:J17",
+          "rawData": false
+        }
+      },
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.1,
+      "position": [
+        -1104,
+        208
+      ],
+      "id": "557a8182-0a74-44cd-9bce-d3608ce416f6",
+      "name": "Extract from File"
+    },
+    {
+      "parameters": {
+        "formTitle": "File Upload",
+        "formFields": {
+          "values": [
+            {
+              "fieldName": "File",
+              "fieldLabel": "Excel",
+              "fieldType": "file"
+            }
+          ]
+        },
+        "options": {
+          "buttonLabel": "Submit"
+        }
+      },
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.4,
+      "position": [
+        -1408,
+        208
+      ],
+      "id": "407b2525-c4cb-4a5d-8ffe-c2c8b7a2a403",
+      "name": "On form submission",
+      "webhookId": "af5995a2-55c6-40ae-bd4a-2af77c15be89"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.Transcript }}",
+        "messages": {
+          "messageValues": [
+            {
+              "message": "=> You are an information extraction engine specialized in analyzing car seller phone call transcripts.\n> Your task is to infer and extract structured sales signals **only from the transcript content provided by the user**.\n>\n> Strictly return **ONLY valid JSON** and nothing else (no explanations, no markdown, no extra text).\n>\n> Use the following schema exactly:\n>\n> ```json\n> {\n>  \"asking_price\": number | null,\n>  \"negotiation_willingness\": \"high\" | \"medium\" | \"low\" | \"unclear\",\n>  \"handover_timing\": \"immediate\" | \"1-2 weeks\" | \"2-4 weeks\" | \"flexible\" | \"unclear\",\n>  \"car_condition\": \"excellent\" | \"good\" | \"fair\" | \"poor\" | \"unclear\",\n>  \"owners_count\": number | null,\n>  \"seller_sentiment\": \"positive\" | \"neutral\" | \"negative\" | \"unclear\"\n> }\n> ```\n>\n> Extraction rules:\n>\n> * Infer values only when clearly supported by the transcript; otherwise return `null` or `\"unclear\"`.\n> * Do **not** guess or hallucinate missing information.\n> * Normalize informal language (e.g., “open to offers” → `\"high\"` negotiation willingness).\n> * If multiple statements conflict, choose the most recent or strongest signal.\n>\n> Output must be valid, parseable JSON with all fields present.\n"
+            }
+          ]
+        },
+        "batching": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.8,
+      "position": [
+        0,
+        0
+      ],
+      "id": "37fed1c6-0ed9-47fe-88d4-1bc9d7ba393f",
+      "name": "Basic LLM Chain"
+    },
+    {
+      "parameters": {
+        "model": "openai/gpt-oss-20b",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGroq",
+      "typeVersion": 1,
+      "position": [
+        0,
+        208
+      ],
+      "id": "2797035c-e9bf-4ea7-986d-9920a9893d58",
+      "name": "Groq Chat Model",
+      "credentials": {
+        "groqApi": {
+          "id": "EiWaXhi2MaG8eakQ",
+          "name": "Groq account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const insights = $input.all().map(it => JSON.parse(it.json.text));\n\nconst CONFIG = {\n  thresholds: {\n    veryHigh: 80,\n    high: 65,\n    medium: 45,\n    low: 25\n  },\n  \n  factors: {\n    price: {\n      maxPoints: 20,\n      evaluate: (value) => {\n        if (value === null) return { points: 10, note: 'Price not specified' };\n        if (value <= 30000) return { points: 20, note: 'Excellent value' };\n        if (value <= 35000) return { points: 15, note: 'Good value' };\n        if (value <= 40000) return { points: 10, note: 'Fair value' };\n        if (value <= 50000) return { points: 5, note: 'High value' };\n        return { points: 0, note: 'Very expensive' };\n      }\n    },\n    \n    negotiation: {\n      maxPoints: 20,\n      evaluate: (value) => {\n        const map = {\n          'high': { points: 20, note: 'Highly negotiable' },\n          'medium': { points: 12, note: 'Some flexibility' },\n          'low': { points: 5, note: 'Limited flexibility' },\n          'unclear': { points: 8, note: 'Unknown flexibility' }\n        };\n        return map[value] || map['unclear'];\n      }\n    },\n    \n    timing: {\n      maxPoints: 15,\n      evaluate: (value) => {\n        const map = {\n          'immediate': { points: 15, note: 'Available now' },\n          '1-2 weeks': { points: 12, note: 'Quick availability' },\n          'flexible': { points: 10, note: 'Flexible timeline' },\n          '2-4 weeks': { points: 5, note: 'Delayed availability' },\n          'unclear': { points: 6, note: 'Timeline unknown' }\n        };\n        return map[value] || map['unclear'];\n      }\n    },\n    \n    condition: {\n      maxPoints: 25,\n      evaluate: (value) => {\n        const map = {\n          'excellent': { points: 25, note: 'Pristine condition' },\n          'good': { points: 18, note: 'Well maintained' },\n          'fair': { points: 10, note: 'Average condition' },\n          'poor': { points: 5, note: 'Needs work' },\n          'unclear': { points: 10, note: 'Condition unknown' }\n        };\n        return map[value] || map['unclear'];\n      }\n    },\n    \n    ownership: {\n      maxPoints: 10,\n      evaluate: (value) => {\n        if (value === null) return { points: 5, note: 'History unknown' };\n        if (value === 1) return { points: 10, note: 'Single owner' };\n        if (value === 2) return { points: 7, note: 'Two owners' };\n        if (value === 3) return { points: 4, note: 'Three owners' };\n        return { points: 2, note: `${value} owners` };\n      }\n    },\n    \n    sentiment: {\n      maxPoints: 10,\n      evaluate: (value) => {\n        const map = {\n          'positive': { points: 10, note: 'Motivated seller' },\n          'neutral': { points: 6, note: 'Standard approach' },\n          'negative': { points: 3, note: 'Difficult seller' },\n          'unclear': { points: 5, note: 'Unknown attitude' }\n        };\n        return map[value] || map['unclear'];\n      }\n    }\n  }\n};\n\nfunction scoreLead(lead) {\n  const factors = {\n    price: CONFIG.factors.price.evaluate(lead.asking_price),\n    negotiation: CONFIG.factors.negotiation.evaluate(lead.negotiation_willingness),\n    timing: CONFIG.factors.timing.evaluate(lead.handover_timing),\n    condition: CONFIG.factors.condition.evaluate(lead.car_condition),\n    ownership: CONFIG.factors.ownership.evaluate(lead.owners_count),\n    sentiment: CONFIG.factors.sentiment.evaluate(lead.seller_sentiment)\n  };\n  \n  const totalScore = Object.values(factors).reduce((sum, f) => sum + f.points, 0);\n  \n  return totalScore;\n}\n\nfunction getLikelihood(score) {\n  if (score >= CONFIG.thresholds.veryHigh) return 'Very High';\n  if (score >= CONFIG.thresholds.high) return 'High';\n  if (score >= CONFIG.thresholds.medium) return 'Medium';\n  if (score >= CONFIG.thresholds.low) return 'Low';\n  return 'Very Low';\n}\n\nfunction getRecommendation(score) {\n  if (score >= CONFIG.thresholds.veryHigh) return 'Priority - Contact Immediately';\n  if (score >= CONFIG.thresholds.high) return 'Strong Lead - Follow Up Soon';\n  if (score >= CONFIG.thresholds.medium) return 'Moderate - Schedule Follow Up';\n  if (score >= CONFIG.thresholds.low) return 'Weak - Nurture Campaign';\n  return 'Disqualify or Request More Info';\n}\n\nfunction predictDeals(leads) {\n  const scoredLeads = leads.map((lead, index) => ({\n    ...lead,\n    score: scoreLead(lead),\n    leadId: index + 1\n  }));\n  \n  scoredLeads.sort((a, b) => b.score - a.score);\n  \n  return scoredLeads.map(lead => ({\n    ...lead,\n    likelihood: getLikelihood(lead.score),\n    recommendation: getRecommendation(lead.score)\n  }));\n}\n\nreturn predictDeals(insights);"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        400,
+        0
+      ],
+      "id": "77b68247-b7f3-44ee-9034-dee6e2cc7f7d",
+      "name": "Code in JavaScript1"
+    },
+    {
+      "parameters": {
+        "jsCode": "function mapRowsToJson(data) {\n  // Check if data is empty or invalid\n  if (!data || data.length === 0) {\n    return [];\n  }\n\n  // First row contains headers\n  const headers = data[0].row;\n  \n  // Map remaining rows to objects\n  const result = data.slice(1).map(item => {\n    const row = item.row;\n    const obj = {};\n    \n    headers.forEach((header, index) => {\n      obj[header] = row[index];\n    });\n    \n    return obj;\n  });\n  \n  return result;\n}\n\n// For n8n workflow - process all input items\nfor (const item of $input.all()) {\n  // Get the entire input array\n  const allRows = $input.all().map(i => i.json);\n  \n  // Transform to structured JSON\n  const structured = mapRowsToJson(allRows);\n  \n  // Return the transformed data\n  return structured.map(obj => ({ json: obj }));\n}"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -800,
+        208
+      ],
+      "id": "9d14a623-8760-4592-889d-fa17de833025",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "7112fdea-e9c3-4b96-bb5b-76c858a050c9",
+              "leftValue": "={{ $json['Call successful'].toString() }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "or"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        -544,
+        208
+      ],
+      "id": "becf20b1-aa08-4829-a84c-9b62ceed5085",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "dataTableId": {
+          "__rl": true,
+          "value": "MP8BpSOjtw75U1sc",
+          "mode": "list",
+          "cachedResultName": "Scored Data1",
+          "cachedResultUrl": "/projects/vfM7E8nICL8NJ9kH/datatables/MP8BpSOjtw75U1sc"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Score": "={{ $json.score }}",
+            "Name": "={{ $('If').item.json.Name }}",
+            "Last_Name": "={{ $('If').item.json['Last Name'] }}",
+            "Make": "={{ $('If').item.json.Make }}",
+            "Model": "={{ $('If').item.json.Modell }}",
+            "Year": "={{ $('If').item.json.Year }}",
+            "Price_Estimation": "={{ $json.asking_price }}",
+            "Status": "={{ $('If').item.json.Status }}",
+            "Transcript": "={{ $('If').item.json.Transcript }}",
+            "Call_Successful": "={{ $('If').item.json['Call successful'] }}",
+            "Call_ID": "={{ $('If').item.json.ID }}",
+            "LLM_Insights": "={{ $json.toJsonString() }}",
+            "Car_Condition": "={{ $json.car_condition }}",
+            "Urgency": "={{ $json.handover_timing }}"
+          },
+          "matchingColumns": [
+            "Score"
+          ],
+          "schema": [
+            {
+              "id": "Score",
+              "displayName": "Score",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Call_ID",
+              "displayName": "Call_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Name",
+              "displayName": "Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Last_Name",
+              "displayName": "Last_Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Make",
+              "displayName": "Make",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Model",
+              "displayName": "Model",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Year",
+              "displayName": "Year",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Price_Estimation",
+              "displayName": "Price_Estimation",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Transcript",
+              "displayName": "Transcript",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Call_Successful",
+              "displayName": "Call_Successful",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "boolean",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "LLM_Insights",
+              "displayName": "LLM_Insights",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Car_Condition",
+              "displayName": "Car_Condition",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Urgency",
+              "displayName": "Urgency",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        672,
+        0
+      ],
+      "id": "f93c6f3d-a4fe-442a-9f06-66c3a82f3b93",
+      "name": "Insert row1"
+    },
+    {
+      "parameters": {
+        "dataTableId": {
+          "__rl": true,
+          "value": "MP8BpSOjtw75U1sc",
+          "mode": "list",
+          "cachedResultName": "Scored Data1",
+          "cachedResultUrl": "/projects/vfM7E8nICL8NJ9kH/datatables/MP8BpSOjtw75U1sc"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Score": "=0",
+            "Name": "={{ $('If').item.json.Name }}",
+            "Last_Name": "={{$('If').item.json['Last Name'] }}",
+            "Make": "={{ $('If').item.json.Make }}",
+            "Model": "={{ $('If').item.json.Modell }}",
+            "Year": "={{ $('If').item.json.Year }}",
+            "Price_Estimation": "={{ $('If').item.json['Price estimation'] }}",
+            "Status": "={{ $('If').item.json.Status }}",
+            "Transcript": "={{ $('If').item.json.Transcript }}",
+            "Call_Successful": "={{ $('If').item.json['Call successful'] }}",
+            "Call_ID": "={{ $('If').item.json.ID }}",
+            "LLM_Insights": "={\"asking_price\":null,\"negotiation_willingness\":\"unclear\",\"handover_timing\":\"unclear\",\"car_condition\":\"unclear\",\"owners_count\":null,\"seller_sentiment\":\"unclear\"}",
+            "Car_Condition": "unclear"
+          },
+          "matchingColumns": [
+            "Score"
+          ],
+          "schema": [
+            {
+              "id": "Score",
+              "displayName": "Score",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Call_ID",
+              "displayName": "Call_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Name",
+              "displayName": "Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Last_Name",
+              "displayName": "Last_Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Make",
+              "displayName": "Make",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Model",
+              "displayName": "Model",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Year",
+              "displayName": "Year",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Price_Estimation",
+              "displayName": "Price_Estimation",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Transcript",
+              "displayName": "Transcript",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Call_Successful",
+              "displayName": "Call_Successful",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "boolean",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "LLM_Insights",
+              "displayName": "LLM_Insights",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Car_Condition",
+              "displayName": "Car_Condition",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        368,
+        400
+      ],
+      "id": "703670b1-efda-47f9-a2e8-9930781fe0fe",
+      "name": "Insert row"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Extract from File": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "On form submission": {
+      "main": [
+        [
+          {
+            "node": "Extract from File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Groq Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Basic LLM Chain",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Basic LLM Chain": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "Basic LLM Chain",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Insert row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript1": {
+      "main": [
+        [
+          {
+            "node": "Insert row1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": false
+  },
+  "versionId": "c56a20ad-df0b-4b5c-b4fe-59a45acfece2",
+  "meta": {
+    "instanceId": "fbaea3f583614a84a5dd8866d972c0be78d91642b42ed404866b6d8cd3de5e85"
+  },
+  "id": "lGpX2WSnBwmvNa9I",
+  "tags": []
+}
